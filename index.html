@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Christmas Cris 🎄</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .snowflake { position: fixed; top: -10px; color: #fff; pointer-events: none; animation: fall linear infinite; z-index: 0; }
+    @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
+    @keyframes pop { 0% { transform: scale(.6); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+    .pop { animation: pop .5s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-red-900 via-red-800 to-green-900 text-white font-sans">
+  <div id="snow"></div>
+
+  <main class="relative z-10 max-w-xl mx-auto px-4 py-10">
+    <header class="text-center mb-8">
+      <div class="text-5xl mb-2">🎅🎄🎁</div>
+      <h1 class="text-4xl font-extrabold tracking-tight">Christmas Cris</h1>
+      <p class="text-red-100 mt-1">Pick your name, find your secret friend!</p>
+    </header>
+
+    <!-- ================= PLAYER VIEW ================= -->
+    <section id="playerView" class="bg-white/10 backdrop-blur rounded-2xl p-6 shadow-xl border border-white/20">
+      <div id="pickForm">
+        <label class="block text-sm font-semibold mb-1">Choose your name</label>
+        <select id="playerSelect" class="w-full rounded-lg px-3 py-3 text-gray-900 mb-4">
+          <option value="">Loading…</option>
+        </select>
+
+        <label class="block text-sm font-semibold mb-1">Your 4-digit PIN</label>
+        <input id="playerPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••"
+               class="w-full rounded-lg px-3 py-3 text-gray-900 tracking-widest text-center text-xl mb-4" />
+
+        <button id="enterBtn" class="w-full bg-green-500 hover:bg-green-600 font-bold py-3 rounded-lg text-lg transition">
+          Enter 🎁
+        </button>
+        <p id="playerMsg" class="text-center text-sm mt-3 text-yellow-200"></p>
+      </div>
+
+      <div id="resultCard" class="hidden text-center pop">
+        <p class="text-red-100">Hi <span id="resultMe" class="font-bold"></span>, your Christmas Cris is…</p>
+        <div class="my-6 bg-white text-red-700 rounded-2xl py-8 shadow-2xl">
+          <div class="text-5xl mb-2">🎁</div>
+          <div id="resultChild" class="text-4xl font-extrabold"></div>
+        </div>
+        <p class="text-sm text-red-100 mb-4">🤫 Keep it secret! Don't show this screen to anyone.</p>
+        <button id="doneBtn" class="bg-white/20 hover:bg-white/30 px-5 py-2 rounded-lg">Done, hide it</button>
+      </div>
+    </section>
+
+    <p class="text-center mt-6 text-xs text-red-200">
+      <a href="#admin" class="underline">Admin</a>
+    </p>
+
+    <!-- ================= ADMIN VIEW ================= -->
+    <section id="adminView" class="hidden bg-white text-gray-900 rounded-2xl p-6 shadow-xl">
+      <!-- Login -->
+      <div id="adminLogin">
+        <h2 class="text-2xl font-bold mb-4">Admin login</h2>
+        <input id="adminEmail" type="email" placeholder="Email" class="w-full border rounded-lg px-3 py-2 mb-3" />
+        <input id="adminPass" type="password" placeholder="Password" class="w-full border rounded-lg px-3 py-2 mb-3" />
+        <button id="loginBtn" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg">Login</button>
+        <p id="loginMsg" class="text-sm text-red-600 mt-2"></p>
+      </div>
+
+      <!-- Panel -->
+      <div id="adminPanel" class="hidden">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-2xl font-bold">Members <span id="countBadge" class="text-base font-medium text-gray-500"></span></h2>
+          <button id="logoutBtn" class="text-sm text-gray-500 hover:text-gray-800">Logout</button>
+        </div>
+
+        <form id="addForm" class="flex gap-2 mb-4">
+          <input id="newName" placeholder="Member name" class="flex-1 border rounded-lg px-3 py-2" />
+          <button class="bg-green-600 hover:bg-green-700 text-white font-semibold px-4 rounded-lg">Add</button>
+        </form>
+        <p id="adminMsg" class="text-sm mb-3"></p>
+
+        <ul id="memberList" class="divide-y border rounded-lg mb-5"></ul>
+
+        <div id="statusBox" class="text-sm bg-gray-100 rounded-lg p-3 mb-4"></div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="shuffleBtn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg">🔀 Shuffle &amp; Start</button>
+          <button id="revealAllBtn" class="bg-gray-800 hover:bg-black text-white font-bold py-3 rounded-lg">👀 Show all pairs</button>
+        </div>
+        <ul id="pairsList" class="hidden mt-4 text-sm space-y-1"></ul>
+      </div>
+    </section>
+  </main>
+
+<script>
+  // ====== CONFIG: paste from Supabase > Project Settings > API ======
+  const SUPABASE_URL = 'xrtnbbycfffzhnehzdma';
+  const SUPABASE_ANON_KEY = 'sb_publishable_4rxyClYW-0LLfAqvPg5U4A_RshuFAPs';
+  const MAX_MEMBERS = 12;
+  // ==================================================================
+
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // ---------- Snow ----------
+  for (let i = 0; i < 40; i++) {
+    const f = document.createElement('div');
+    f.className = 'snowflake';
+    f.textContent = '❄';
+    f.style.left = Math.random() * 100 + 'vw';
+    f.style.fontSize = 8 + Math.random() * 14 + 'px';
+    f.style.opacity = 0.3 + Math.random() * 0.7;
+    f.style.animationDuration = 6 + Math.random() * 10 + 's';
+    f.style.animationDelay = -Math.random() * 15 + 's';
+    $('snow').appendChild(f);
+  }
+
+  // ---------- Routing ----------
+  function route() {
+    const isAdmin = location.hash === '#admin';
+    $('playerView').classList.toggle('hidden', isAdmin);
+    $('adminView').classList.toggle('hidden', !isAdmin);
+    isAdmin ? initAdmin() : loadPlayers();
+  }
+  window.addEventListener('hashchange', route);
+
+  // ================= PLAYER =================
+  async function loadPlayers() {
+    const { data, error } = await sb.rpc('list_players');
+    const sel = $('playerSelect');
+    if (error) { sel.innerHTML = '<option>Could not load names</option>'; return; }
+    if (!data.length) { sel.innerHTML = '<option value="">No members yet</option>'; return; }
+    sel.innerHTML = '<option value="">-- Select your name --</option>' +
+      data.map(p => `<option value="${p.id}">${esc(p.name)}${p.revealed ? ' ✓' : ''}</option>`).join('');
+  }
+
+  $('enterBtn').onclick = async () => {
+    const id = $('playerSelect').value;
+    const pin = $('playerPin').value.trim();
+    const msg = $('playerMsg');
+    if (!id) return msg.textContent = 'Please choose your name.';
+    if (pin.length !== 4) return msg.textContent = 'Enter your 4-digit PIN.';
+
+    msg.textContent = 'Checking…';
+    const { data, error } = await sb.rpc('reveal_child', { p_member: id, p_pin: pin });
+    if (error) return msg.textContent = error.message;
+
+    msg.textContent = '';
+    $('resultMe').textContent = $('playerSelect').selectedOptions[0].text.replace(' ✓', '');
+    $('resultChild').textContent = data;
+    $('pickForm').classList.add('hidden');
+    $('resultCard').classList.remove('hidden');
+  };
+
+  $('doneBtn').onclick = () => {
+    $('resultCard').classList.add('hidden');
+    $('pickForm').classList.remove('hidden');
+    $('playerPin').value = '';
+    $('resultChild').textContent = '';
+    loadPlayers();
+  };
+
+  // ================= ADMIN =================
+  async function initAdmin() {
+    const { data: { session } } = await sb.auth.getSession();
+    $('adminLogin').classList.toggle('hidden', !!session);
+    $('adminPanel').classList.toggle('hidden', !session);
+    if (session) loadMembers();
+  }
+
+  $('loginBtn').onclick = async () => {
+    $('loginMsg').textContent = '';
+    const { error } = await sb.auth.signInWithPassword({
+      email: $('adminEmail').value.trim(),
+      password: $('adminPass').value
+    });
+    if (error) return $('loginMsg').textContent = error.message;
+    initAdmin();
+  };
+
+  $('logoutBtn').onclick = async () => { await sb.auth.signOut(); initAdmin(); };
+
+  let members = [];
+
+  async function loadMembers() {
+    const { data, error } = await sb.from('members').select('*').order('name');
+    if (error) return adminMsg(error.message, true);
+    members = data;
+    $('countBadge').textContent = `(${members.length}/${MAX_MEMBERS})`;
+    $('memberList').innerHTML = members.length ? members.map(m => `
+      <li class="flex items-center justify-between px-3 py-2">
+        <div>
+          <span class="font-semibold">${esc(m.name)}</span>
+          <span class="ml-2 text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded">PIN ${esc(m.pin)}</span>
+          ${m.revealed_at ? '<span class="ml-1 text-xs text-green-600">✓ picked</span>' : ''}
+        </div>
+        <button data-del="${m.id}" class="text-red-500 hover:text-red-700 text-sm">Remove</button>
+      </li>`).join('') : '<li class="px-3 py-4 text-gray-400 text-center">No members yet</li>';
+
+    const assigned = members.filter(m => m.assigned_to).length;
+    const picked = members.filter(m => m.revealed_at).length;
+    let status;
+    if (!assigned) status = '⏳ Not started. Add all members, then press <b>Shuffle &amp; Start</b>.';
+    else if (assigned < members.length) status = '⚠️ Members changed after shuffle. Press <b>Shuffle &amp; Start</b> again.';
+    else status = `✅ Game started. <b>${picked}/${members.length}</b> members have picked their name.`;
+    $('statusBox').innerHTML = status;
+    $('pairsList').classList.add('hidden');
+  }
+
+  function adminMsg(text, isError) {
+    $('adminMsg').textContent = text;
+    $('adminMsg').className = 'text-sm mb-3 ' + (isError ? 'text-red-600' : 'text-green-600');
+  }
+
+  $('addForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('newName').value.trim();
+    if (!name) return;
+    if (members.length >= MAX_MEMBERS) return adminMsg(`Only ${MAX_MEMBERS} members allowed.`, true);
+    const pin = String(Math.floor(1000 + Math.random() * 9000));
+    const { error } = await sb.from('members').insert({ name, pin });
+    if (error) return adminMsg(error.message, true);
+    $('newName').value = '';
+    adminMsg(`Added ${name} — PIN ${pin}`);
+    loadMembers();
+  };
+
+  $('memberList').onclick = async (e) => {
+    const id = e.target.dataset.del;
+    if (!id) return;
+    const m = members.find(x => x.id === id);
+    if (!confirm(`Remove ${m.name}?`)) return;
+    const { error } = await sb.from('members').delete().eq('id', id);
+    if (error) return adminMsg(error.message, true);
+    adminMsg(`Removed ${m.name}`);
+    loadMembers();
+  };
+
+  $('shuffleBtn').onclick = async () => {
+    const already = members.some(m => m.assigned_to);
+    if (already && !confirm('Shuffle again? Everyone will get a NEW person and must pick again.')) return;
+    const { error } = await sb.rpc('shuffle_assignments');
+    if (error) return adminMsg(error.message, true);
+    adminMsg('Shuffled! Everyone can now pick their name. 🎉');
+    loadMembers();
+  };
+
+  $('revealAllBtn').onclick = () => {
+    const list = $('pairsList');
+    if (!list.classList.contains('hidden')) return list.classList.add('hidden');
+    const byId = Object.fromEntries(members.map(m => [m.id, m.name]));
+    list.innerHTML = members.filter(m => m.assigned_to).map(m =>
+      `<li>🎅 <b>${esc(m.name)}</b> → 🎁 ${esc(byId[m.assigned_to] || '?')}</li>`
+    ).join('') || '<li class="text-gray-400">Not shuffled yet</li>';
+    list.classList.remove('hidden');
+  };
+
+  route();
+</script>
+</body>
+</html>
